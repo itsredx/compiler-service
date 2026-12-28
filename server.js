@@ -3,7 +3,7 @@
 
 const express = require("express");
 const cors = require("cors");
-const { execFile } = require("child_process");
+const { execFile, execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -12,6 +12,20 @@ const os = require("os");
 const app = express();
 const PORT = process.env.PORT || 8080;
 const COMPILER_DIR = path.resolve(__dirname);
+const NIZAM_BIN = process.env.NIZAM_BIN ||
+  (fs.existsSync("/usr/local/bin/nizam") ? "/usr/local/bin/nizam" : path.join(COMPILER_DIR, "bin/nizam"));
+
+// Report the real compiler version (queried from the binary at boot) so the
+// UI can show exactly which nizam is serving requests — no stale constant.
+function detectCompilerVersion() {
+  try {
+    const out = execFileSync(NIZAM_BIN, ["version"], { encoding: "utf-8", timeout: 5000 });
+    const m = out.match(/v?(\d+\.\d+\.\d+)/);
+    if (m) return m[1];
+  } catch (_) { /* binary unavailable at boot — report unknown */ }
+  return "unknown";
+}
+const COMPILER_VERSION = detectCompilerVersion();
 
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
@@ -22,7 +36,7 @@ app.get("/", (req, res) => {
     service: "nizam-compiler-service",
     status: "ok",
     target: "wasm32-wasi",
-    version: "0.3.5"
+    version: COMPILER_VERSION
   });
 });
 
@@ -51,7 +65,6 @@ app.post("/compile", async (req, res) => {
   try {
     await fs.promises.writeFile(srcPath, code, "utf-8");
 
-    const nizamBin = process.env.NIZAM_BIN || (fs.existsSync("/usr/local/bin/nizam") ? "/usr/local/bin/nizam" : path.join(COMPILER_DIR, "bin/nizam"));
     const compilerArgs = [
       "build",
       srcPath,
@@ -61,7 +74,7 @@ app.post("/compile", async (req, res) => {
     ];
 
     const { stdout, stderr } = await new Promise((resolve, reject) => {
-      execFile(nizamBin, compilerArgs, {
+      execFile(NIZAM_BIN, compilerArgs, {
         cwd: COMPILER_DIR,
         timeout: 20000,
         maxBuffer: 10 * 1024 * 1024
@@ -80,6 +93,7 @@ app.post("/compile", async (req, res) => {
         success: true,
         lang: isMantiq ? "mantiq" : "nizam",
         filename: `user_code${ext}`,
+        version: COMPILER_VERSION,
         wasmBase64: wasmBytes.toString("base64"),
         compilerOutput: (stdout + (stderr ? "\n" + stderr : "")).trim()
       });
