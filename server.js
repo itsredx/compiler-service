@@ -22,7 +22,7 @@ app.get("/", (req, res) => {
     service: "nizam-compiler-service",
     status: "ok",
     target: "wasm32-wasi",
-    version: "0.1.0"
+    version: "0.3.5"
   });
 });
 
